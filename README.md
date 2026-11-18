@@ -28,12 +28,14 @@ flowchart LR
 
 | mode | recall@1 | recall@5 | MRR |
 |---|---|---|---|
-| vector only | 0.83 | 0.91 | 0.85 |
-| keyword only | 0.77 | 0.97 | 0.84 |
-| hybrid (RRF) | 0.86 | **1.00** | 0.91 |
-| hybrid + rerank | **0.91** | **1.00** | **0.95** |
+| vector only | 0.71 | 0.89 | 0.78 |
+| keyword only | 0.69 | 0.94 | 0.78 |
+| hybrid (RRF) | 0.80 | **0.97** | 0.86 |
+| hybrid + rerank | **0.86** | **0.97** | **0.91** |
 
-Vector search misses exact codes (3 of 35); keyword search misses a paraphrase. The misses are different questions, so fusion finds all 35. The reranker then puts the right passage first more often. The test suite asserts each of those stages beats the one before it, so a change that breaks fusion or reranking fails CI.
+A hit means the exact section that answers the question was retrieved (each golden question names its section), not just a section of the right document. The first version of this eval checked documents only and reported 1.00 recall@5 for hybrid and rerank; it gave full marks to "Someone pushed an API key to GitHub by accident" because two other sections of `secrets-rotation.md` made the top 5, while the section that answers it (Leaked credentials) did not. Section-level scores are lower and honest.
+
+Vector search misses exact codes and keyword search misses paraphrases; the misses are mostly different questions, so fusion beats either alone. The reranker then puts the right passage first more often (0.80 → 0.86 recall@1). Each still misses one question in the top 5: hybrid loses "If I miss a page…" (keyword search ranks the right section 4th but vector search doesn't, so fusion puts it below sections both searches found), rerank loses the leaked-API-key question (the small MS MARCO cross-encoder scores every candidate around −11 on that paraphrase, so its order is noise; see the roadmap). The test suite asserts each of those stages beats the one before it, so a change that breaks fusion or reranking fails CI.
 
 The corpus and questions are small and written by me, so read these as relative gains, not absolute quality.
 
@@ -246,3 +248,4 @@ Built one feature at a time, each with tests, eval numbers and green CI.
 - [x] Semantic cache: NLI-confirmed paraphrase matching, 12/20 paraphrase hits, 0/20 near-miss hits, 28 ms per hit
 - [x] HTML and PDF ingest: same chunks as markdown for every doc (14/14), page-level sections for PDFs
 - [ ] Fine-tune the embedding model on the corpus and measure the lift
+- [ ] Reranker fallback: when the reranker's best score is low (no confident match), keep RRF's order (or fill the slots it isn't confident about from RRF). Found on "someone pushed an API key to GitHub by accident": every candidate scored about −11 and the right passage (RRF #2) was dropped; calibrate the cut-off on the golden set first

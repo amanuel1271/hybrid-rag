@@ -1,6 +1,7 @@
 import asyncio
 import json
 from html import escape
+from types import SimpleNamespace
 
 import asyncpg
 import httpx
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 import rag
 import app as app_module
 from app import DATABASE_URL, DOCS_DIR, app
-from eval import evaluate, is_correct, regressions
+from eval import GOLDEN, evaluate, is_correct, regressions
 
 PASSAGES = [
     {"doc": "refunds.md", "content": "Customer Refunds - Processing\nRefunds are issued to the original payment "
@@ -182,6 +183,16 @@ def test_each_stage_earns_its_place(client):
     # rerank: puts the right passage first more often than fusion alone
     assert s["rerank"]["recall@1"] > s["hybrid"]["recall@1"]
     assert s["rerank"]["recall@5"] >= 0.95
+
+
+def test_eval_needs_the_exact_section():
+    """A different section of the right doc is not a hit: the model only sees sections."""
+    class SameDocWrongSection:
+        def get(self, url, params):
+            case = next(c for c in GOLDEN if c["question"] == params["q"])
+            passage = {"doc": case["doc"], "content": f"Title - Not {case['section']}\nbody"}
+            return SimpleNamespace(json=lambda: [passage])
+    assert evaluate(SameDocWrongSection(), "rerank")["recall@5"] == 0
 
 
 def test_ask_falls_back_to_extractive_answer_without_llm(client, monkeypatch):

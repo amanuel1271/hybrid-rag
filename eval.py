@@ -1,4 +1,5 @@
-"""Eval on golden.json: retrieval (recall@1, recall@5, MRR per search mode) and answers
+"""Eval on golden.json: retrieval (recall@1, recall@5, MRR per search mode; a hit means the exact
+section that answers the question was retrieved, not just its document) and answers
 (correct = contains every required fact; verified = passes the claim checker).
 
   python eval.py           retrieval + extractive answers (no LLM needed)
@@ -27,13 +28,23 @@ BASELINE = HERE / "eval_baseline.json"
 TOLERANCE = 0.005  # float noise only: any real drop on 35 questions is >= 1/35
 
 
+def section_of(passage: dict) -> str:
+    """'Customer Refunds - Lost parcels\n...' -> 'Lost parcels' (chunk() writes 'title - heading' on line 1)."""
+    return passage["content"].partition("\n")[0].partition(" - ")[2]
+
+
 def evaluate(client: TestClient, mode: str, k: int = 5) -> dict:
     hits1 = hitsk = rr = 0.0
     for case in GOLDEN:
-        docs = [p["doc"] for p in client.get("/search", params={"q": case["question"], "mode": mode, "k": k}).json()]
-        needed = case.get("docs") or [case["doc"]]
-        if all(d in docs for d in needed):
-            rank = max(docs.index(d) for d in needed) + 1  # rank of the last doc it needs
+        passages = client.get("/search", params={"q": case["question"], "mode": mode, "k": k}).json()
+        if "section" in case:  # the exact section that answers it: another section of the same doc can't
+            got = [(p["doc"], section_of(p)) for p in passages]
+            needed = [(case["doc"], case["section"])]
+        else:  # multi-hop set: every needed doc
+            got = [p["doc"] for p in passages]
+            needed = case.get("docs") or [case["doc"]]
+        if all(n in got for n in needed):
+            rank = max(got.index(n) for n in needed) + 1  # rank of the last one it needs
             hits1 += rank == 1
             hitsk += 1
             rr += 1 / rank
